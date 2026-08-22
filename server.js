@@ -8,6 +8,11 @@ app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 app.use(cors());
 
+// Custom User-Agent header identifies your app cleanly to Cloudflare/Discord
+const DISCORD_HEADERS = {
+    'User-Agent': 'LOOT-FleetHub-AuthBot (https://your-site.netlify.app, 1.0.0)'
+};
+
 app.post('/api/auth', async (req, res) => {
     const { code } = req.body;
 
@@ -25,7 +30,10 @@ app.post('/api/auth', async (req, res) => {
                 code: code,
                 redirect_uri: process.env.DISCORD_REDIRECT_URI
             }), {
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
+                headers: { 
+                    ...DISCORD_HEADERS,
+                    'Content-Type': 'application/x-www-form-urlencoded' 
+                }
             }
         );
 
@@ -33,23 +41,31 @@ app.post('/api/auth', async (req, res) => {
 
         // 2. Fetch User Profile
         const userResponse = await axios.get('https://discord.com/api/v10/users/@me', {
-            headers: { Authorization: `Bearer ${accessToken}` }
+            headers: { 
+                ...DISCORD_HEADERS,
+                Authorization: `Bearer ${accessToken}` 
+            }
         });
 
         const user = userResponse.data;
 
         // 3. Fetch Guild Member Info (Roles) from L.O.O.T. Hub Server
         let roles = [];
-        try {
-            const memberResponse = await axios.get(
-                `https://discord.com/api/v10/guilds/${process.env.DISCORD_GUILD_ID}/members/${user.id}`, 
-                {
-                    headers: { Authorization: `Bot ${process.env.DISCORD_BOT_TOKEN}` }
-                }
-            );
-            roles = memberResponse.data.roles;
-        } catch (guildError) {
-            console.warn(`User ${user.username} is not in the specified Discord server.`);
+        if (process.env.DISCORD_GUILD_ID && process.env.DISCORD_BOT_TOKEN) {
+            try {
+                const memberResponse = await axios.get(
+                    `https://discord.com/api/v10/guilds/${process.env.DISCORD_GUILD_ID}/members/${user.id}`, 
+                    {
+                        headers: { 
+                            ...DISCORD_HEADERS,
+                            Authorization: `Bot ${process.env.DISCORD_BOT_TOKEN}` 
+                        }
+                    }
+                );
+                roles = memberResponse.data.roles;
+            } catch (guildError) {
+                console.warn(`User ${user.username} is not in the specified Discord server.`);
+            }
         }
 
         // 4. Send payload back to Unity
@@ -64,10 +80,17 @@ app.post('/api/auth', async (req, res) => {
         });
 
     } catch (error) {
-        console.error('Auth Error:', error.response ? error.response.data : error.message);
-        res.status(500).json({ error: 'Failed to exchange token with Discord' });
+        const errorDetails = error.response ? error.response.data : error.message;
+        console.error('Auth Error Details:', errorDetails);
+        res.status(500).json({ 
+            error: 'Failed to exchange token with Discord', 
+            details: errorDetails 
+        });
     }
 });
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log(`[L.O.O.T. Auth Service] Running on port ${PORT}`));
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log(`[L.O.O.T.] Auth service live on port ${PORT}`));
