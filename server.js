@@ -89,5 +89,43 @@ app.post('/api/auth', async (req, res) => {
     }
 });
 
+// ==========================================
+// 5. Active Fleet Presence Route (View_Discord)
+// ==========================================
+app.get('/api/presence', async (req, res) => {
+    try {
+        const response = await axios.get(
+            `https://discord.com/api/v10/guilds/${process.env.DISCORD_GUILD_ID}/members?limit=100`,
+            {
+                headers: { 
+                    ...DISCORD_HEADERS,
+                    Authorization: `Bot ${process.env.DISCORD_BOT_TOKEN}` 
+                }
+            }
+        );
+
+        const activeMembers = response.data
+            .filter(member => member.presence && member.presence.status !== 'offline')
+            .map(member => ({
+                id: member.user.id,
+                username: member.user.username,
+                global_name: member.user.global_name || member.user.username,
+                avatar_url: member.user.avatar 
+                    ? `https://cdn.discordapp.com/avatars/${member.user.id}/${member.user.avatar}.png` 
+                    : `https://cdn.discordapp.com/embed/avatars/0.png`,
+                status: member.presence.status,
+                current_game: member.presence.activities.find(a => a.type === 0)?.name || 'Online'
+            }));
+
+        res.json({ active_members: activeMembers });
+    } catch (error) {
+        console.error('Presence Fetch Error:', error.message);
+        res.status(500).json({ active_members: [] });
+    }
+});
+
+// ==========================================
+// Start Server (Keep as absolute last lines)
+// ==========================================
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log(`[L.O.O.T. Auth Service] Running on port ${PORT}`));
