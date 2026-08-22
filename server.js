@@ -91,6 +91,3 @@ app.post('/api/auth', async (req, res) => {
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log(`[L.O.O.T. Auth Service] Running on port ${PORT}`));
-
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`[L.O.O.T.] Auth service live on port ${PORT}`));
