@@ -8,11 +8,17 @@ app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 app.use(cors());
 
-// Custom User-Agent header identifies your app cleanly to Cloudflare/Discord
+// Cloudflare Worker Proxy Route (Bypasses Render IP Rate-Limiting)
+const DISCORD_API_BASE = 'https://loot-discord-proxy.succs-stuff.workers.dev';
+
+// Custom User-Agent header identifies your app cleanly
 const DISCORD_HEADERS = {
     'User-Agent': 'LOOT-FleetHub-AuthBot (https://your-site.netlify.app, 1.0.0)'
 };
 
+// ==========================================
+// 1. OAuth2 Authentication Route
+// ==========================================
 app.post('/api/auth', async (req, res) => {
     const { code } = req.body;
 
@@ -21,8 +27,8 @@ app.post('/api/auth', async (req, res) => {
     }
 
     try {
-        // 1. Exchange OAuth Code for Access Token
-        const tokenResponse = await axios.post('https://discord.com/api/v10/oauth2/token', 
+        // Exchange OAuth Code for Access Token via Proxy
+        const tokenResponse = await axios.post(`${DISCORD_API_BASE}/oauth2/token`, 
             new URLSearchParams({
                 client_id: process.env.DISCORD_CLIENT_ID,
                 client_secret: process.env.DISCORD_CLIENT_SECRET,
@@ -39,8 +45,8 @@ app.post('/api/auth', async (req, res) => {
 
         const accessToken = tokenResponse.data.access_token;
 
-        // 2. Fetch User Profile
-        const userResponse = await axios.get('https://discord.com/api/v10/users/@me', {
+        // Fetch User Profile via Proxy
+        const userResponse = await axios.get(`${DISCORD_API_BASE}/users/@me`, {
             headers: { 
                 ...DISCORD_HEADERS,
                 Authorization: `Bearer ${accessToken}` 
@@ -49,12 +55,12 @@ app.post('/api/auth', async (req, res) => {
 
         const user = userResponse.data;
 
-        // 3. Fetch Guild Member Info (Roles) from L.O.O.T. Hub Server
+        // Fetch Guild Member Info (Roles) via Proxy
         let roles = [];
         if (process.env.DISCORD_GUILD_ID && process.env.DISCORD_BOT_TOKEN) {
             try {
                 const memberResponse = await axios.get(
-                    `https://discord.com/api/v10/guilds/${process.env.DISCORD_GUILD_ID}/members/${user.id}`, 
+                    `${DISCORD_API_BASE}/guilds/${process.env.DISCORD_GUILD_ID}/members/${user.id}`, 
                     {
                         headers: { 
                             ...DISCORD_HEADERS,
@@ -68,7 +74,7 @@ app.post('/api/auth', async (req, res) => {
             }
         }
 
-        // 4. Send payload back to Unity
+        // Send payload back to Unity
         res.json({
             id: user.id,
             username: user.username,
@@ -90,12 +96,12 @@ app.post('/api/auth', async (req, res) => {
 });
 
 // ==========================================
-// 5. Active Fleet Presence Route (View_Discord)
+// 2. Active Fleet Presence Route (View_Discord)
 // ==========================================
 app.get('/api/presence', async (req, res) => {
     try {
         const response = await axios.get(
-            `https://discord.com/api/v10/guilds/${process.env.DISCORD_GUILD_ID}/members?limit=100`,
+            `${DISCORD_API_BASE}/guilds/${process.env.DISCORD_GUILD_ID}/members?limit=100`,
             {
                 headers: { 
                     ...DISCORD_HEADERS,
@@ -125,7 +131,7 @@ app.get('/api/presence', async (req, res) => {
 });
 
 // ==========================================
-// Start Server (Keep as absolute last lines)
+// Start Server
 // ==========================================
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log(`[L.O.O.T. Auth Service] Running on port ${PORT}`));
