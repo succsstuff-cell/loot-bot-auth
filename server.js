@@ -104,6 +104,8 @@ app.post('/api/auth', async (req, res) => {
 // ==========================================
 app.get('/api/presence', async (req, res) => {
     try {
+        console.log(`[PRESENCE] Querying Guild ID: ${process.env.DISCORD_GUILD_ID}`);
+
         const response = await axios.get(
             `${DISCORD_API_BASE}/guilds/${process.env.DISCORD_GUILD_ID}/members?limit=1000`,
             {
@@ -114,7 +116,8 @@ app.get('/api/presence', async (req, res) => {
             }
         );
 
-        // Filter human members and format for Unity
+        console.log(`[PRESENCE] Raw Members Returned: ${response.data.length}`);
+
         const activeMembers = response.data
             .filter(member => !member.user.bot)
             .map(member => ({
@@ -130,8 +133,9 @@ app.get('/api/presence', async (req, res) => {
 
         res.json({ active_members: activeMembers });
     } catch (error) {
-        console.error('Presence Fetch Error:', error.response?.data || error.message);
-        res.status(500).json({ active_members: [], error: error.message });
+        // Detailed log to expose exact error in Render dashboard
+        console.error('Presence Fetch Failed! Details:', error.response?.data || error.message);
+        res.status(500).json({ active_members: [], error: error.response?.data || error.message });
     }
 });
 
