@@ -136,6 +136,50 @@ app.get('/api/presence', async (req, res) => {
 });
 
 // ==========================================
+// NEW: Assistance / Distress Request Route
+// ==========================================
+const ROLE_MAP = {
+    medic: '1539428421224894504',
+    support: '1539428519245914123',
+    force: '1539428276055842907'
+};
+
+app.post('/api/request-assistance', async (req, res) => {
+    try {
+        const { roleType, region, server, system, description, requester } = req.body;
+
+        const roleId = ROLE_MAP[roleType.toLowerCase()];
+        const rolePing = roleId ? `<@&${roleId}>` : '@here';
+
+        // Embed payload formatted for Discord
+        const embedPayload = {
+            content: `🚨 **DISTRESS CALL RECEIVED** ${rolePing}`,
+            embeds: [{
+                title: `OPERATIONAL ASSISTANCE REQUESTED [${roleType.toUpperCase()}]`,
+                color: roleType === 'medic' ? 0xFF0000 : roleType === 'force' ? 0xFF5500 : 0x00FFFF,
+                fields: [
+                    { name: "Requester", value: requester || "Unknown Operative", inline: true },
+                    { name: "Region", value: region || "N/A", inline: true },
+                    { name: "Server / Shard", value: server || "N/A", inline: true },
+                    { name: "System / POI", value: system || "Stanton", inline: true },
+                    { name: "Situation Details", value: description || "Immediate support requested." }
+                ],
+                footer: { text: "L.O.O.T. Dispatch Overlay System" },
+                timestamp: new Date().toISOString()
+            }]
+        };
+
+        // Post using your Discord Webhook URL (stored in .env on Render)
+        await axios.post(process.env.DISCORD_DISPATCH_WEBHOOK_URL, embedPayload);
+
+        res.json({ success: true, message: "Assistance request dispatched." });
+    } catch (error) {
+        console.error("Dispatch Error:", error.message);
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+// ==========================================
 // Start Server
 // ==========================================
 const PORT = process.env.PORT || 3000;
