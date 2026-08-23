@@ -100,20 +100,23 @@ app.post('/api/auth', async (req, res) => {
 });
 
 // ==========================================
-// 2. Active Fleet Presence Route (Guild Preview API)
+// 2. Active Fleet Presence Route (Guild Preview)
 // ==========================================
 app.get('/api/presence', async (req, res) => {
     try {
-        // Fetch public guild preview data containing real-time presences
-        const response = await axios.get(
-            `https://discord.com/api/v10/guilds/${process.env.DISCORD_GUILD_ID}/preview`,
-            { headers: DISCORD_HEADERS }
+        // 1. Fetch public preview (NO Authorization header needed for /preview)
+        const previewResponse = await axios.get(
+            `https://discord.com/api/v10/guilds/${process.env.DISCORD_GUILD_ID}/preview`
         );
 
-        // Preview endpoint provides array of presences for currently active members
-        const presences = response.data.presences || [];
+        const presences = previewResponse.data.presences || [];
 
-        // Fetch member details to map IDs back to user names and avatars
+        // If no active presences are returned by Discord
+        if (presences.length === 0) {
+            return res.json({ active_members: [] });
+        }
+
+        // 2. Fetch member profiles using Bot Token to map names & avatars
         const membersResponse = await axios.get(
             `${DISCORD_API_BASE}/guilds/${process.env.DISCORD_GUILD_ID}/members?limit=1000`,
             {
@@ -124,7 +127,6 @@ app.get('/api/presence', async (req, res) => {
             }
         );
 
-        // Map online presences to full user objects
         const presenceMap = new Map(presences.map(p => [p.user.id, p]));
 
         const activeMembers = membersResponse.data
@@ -140,7 +142,7 @@ app.get('/api/presence', async (req, res) => {
                     avatar_url: member.user.avatar 
                         ? `https://cdn.discordapp.com/avatars/${member.user.id}/${member.user.avatar}.png` 
                         : `https://cdn.discordapp.com/embed/avatars/0.png`,
-                    status: presence.status, // 'online', 'idle', or 'dnd'
+                    status: presence.status,
                     current_game: gameActivity ? gameActivity.name : 'In Sector'
                 };
             });
@@ -148,7 +150,7 @@ app.get('/api/presence', async (req, res) => {
         res.json({ active_members: activeMembers });
     } catch (error) {
         console.error('Presence Fetch Error:', error.response?.data || error.message);
-        res.status(500).json({ active_members: [], error: error.message });
+        res.status(500).json({ active_members: [], error: error.response?.data || error.message });
     }
 });
 
