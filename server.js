@@ -100,13 +100,21 @@ app.post('/api/auth', async (req, res) => {
 });
 
 // ==========================================
-// 2. Active Fleet Presence Route (Direct Bot Roster)
+// 2. Active Fleet Presence Route (Guild Preview API)
 // ==========================================
 app.get('/api/presence', async (req, res) => {
     try {
-        console.log(`[PRESENCE] Querying Guild ID: ${process.env.DISCORD_GUILD_ID}`);
-
+        // Fetch public guild preview data containing real-time presences
         const response = await axios.get(
+            `https://discord.com/api/v10/guilds/${process.env.DISCORD_GUILD_ID}/preview`,
+            { headers: DISCORD_HEADERS }
+        );
+
+        // Preview endpoint provides array of presences for currently active members
+        const presences = response.data.presences || [];
+
+        // Fetch member details to map IDs back to user names and avatars
+        const membersResponse = await axios.get(
             `${DISCORD_API_BASE}/guilds/${process.env.DISCORD_GUILD_ID}/members?limit=1000`,
             {
                 headers: { 
@@ -116,26 +124,31 @@ app.get('/api/presence', async (req, res) => {
             }
         );
 
-        console.log(`[PRESENCE] Raw Members Returned: ${response.data.length}`);
+        // Map online presences to full user objects
+        const presenceMap = new Map(presences.map(p => [p.user.id, p]));
 
-        const activeMembers = response.data
-            .filter(member => !member.user.bot)
-            .map(member => ({
-                id: member.user.id,
-                username: member.user.username,
-                global_name: member.user.global_name || member.user.username,
-                avatar_url: member.user.avatar 
-                    ? `https://cdn.discordapp.com/avatars/${member.user.id}/${member.user.avatar}.png` 
-                    : `https://cdn.discordapp.com/embed/avatars/0.png`,
-                status: 'online', 
-                current_game: 'In Sector'
-            }));
+        const activeMembers = membersResponse.data
+            .filter(member => !member.user.bot && presenceMap.has(member.user.id))
+            .map(member => {
+                const presence = presenceMap.get(member.user.id);
+                const gameActivity = presence.activities?.find(a => a.type === 0);
+
+                return {
+                    id: member.user.id,
+                    username: member.user.username,
+                    global_name: member.user.global_name || member.user.username,
+                    avatar_url: member.user.avatar 
+                        ? `https://cdn.discordapp.com/avatars/${member.user.id}/${member.user.avatar}.png` 
+                        : `https://cdn.discordapp.com/embed/avatars/0.png`,
+                    status: presence.status, // 'online', 'idle', or 'dnd'
+                    current_game: gameActivity ? gameActivity.name : 'In Sector'
+                };
+            });
 
         res.json({ active_members: activeMembers });
     } catch (error) {
-        // Detailed log to expose exact error in Render dashboard
-        console.error('Presence Fetch Failed! Details:', error.response?.data || error.message);
-        res.status(500).json({ active_members: [], error: error.response?.data || error.message });
+        console.error('Presence Fetch Error:', error.response?.data || error.message);
+        res.status(500).json({ active_members: [], error: error.message });
     }
 });
 
