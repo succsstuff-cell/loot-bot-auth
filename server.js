@@ -100,33 +100,11 @@ app.post('/api/auth', async (req, res) => {
 });
 
 // ==========================================
-// 2. Active Fleet Presence Route (Widget + Bot Hybrid)
+// 2. Active Fleet Presence Route (Direct Roster)
 // ==========================================
 app.get('/api/presence', async (req, res) => {
     try {
-        // 1. Fetch live active presences from Discord Widget
-        const widgetResponse = await axios.get(
-            `https://discord.com/api/v10/guilds/${process.env.DISCORD_GUILD_ID}/widget.json`
-        );
-
-        const widgetMembers = widgetResponse.data.members || [];
-
-        if (widgetMembers.length === 0) {
-            return res.json({ active_members: [] });
-        }
-
-        // Map active IDs and game statuses using String keys
-        const activeMap = new Map();
-        widgetMembers.forEach(m => {
-            const memberId = String(m.id || m.username); // Fallback handling for widget structures
-            activeMap.set(memberId, {
-                status: m.status || 'online',
-                game: m.game ? m.game.name : 'In Sector'
-            });
-        });
-
-        // 2. Fetch full member data with Bot Token to get avatars and usernames
-        const membersResponse = await axios.get(
+        const response = await axios.get(
             `${DISCORD_API_BASE}/guilds/${process.env.DISCORD_GUILD_ID}/members?limit=1000`,
             {
                 headers: { 
@@ -136,29 +114,19 @@ app.get('/api/presence', async (req, res) => {
             }
         );
 
-        // Filter and construct final Unity payload matching string IDs
-        const activeMembers = membersResponse.data
-            .filter(member => {
-                const isBot = member.user.bot;
-                const memId = String(member.user.id);
-                // Also check if username matches if widget strips user IDs
-                return !isBot && (activeMap.has(memId) || activeMap.has(member.user.username));
-            })
-            .map(member => {
-                const memId = String(member.user.id);
-                const presenceData = activeMap.get(memId) || activeMap.get(member.user.username) || { status: 'online', game: 'In Sector' };
-
-                return {
-                    id: member.user.id,
-                    username: member.user.username,
-                    global_name: member.user.global_name || member.user.username,
-                    avatar_url: member.user.avatar 
-                        ? `https://cdn.discordapp.com/avatars/${member.user.id}/${member.user.avatar}.png` 
-                        : `https://cdn.discordapp.com/embed/avatars/0.png`,
-                    status: presenceData.status,
-                    current_game: presenceData.game
-                };
-            });
+        // Map members into active array format
+        const activeMembers = response.data
+            .filter(member => !member.user.bot)
+            .map(member => ({
+                id: member.user.id,
+                username: member.user.username,
+                global_name: member.user.global_name || member.user.username,
+                avatar_url: member.user.avatar 
+                    ? `https://cdn.discordapp.com/avatars/${member.user.id}/${member.user.avatar}.png` 
+                    : `https://cdn.discordapp.com/embed/avatars/0.png`,
+                status: 'online',
+                current_game: 'In Sector'
+            }));
 
         res.json({ active_members: activeMembers });
     } catch (error) {
