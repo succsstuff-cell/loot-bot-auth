@@ -111,18 +111,21 @@ app.get('/api/presence', async (req, res) => {
 
         const widgetMembers = widgetResponse.data.members || [];
 
-        // If no one is online or widget returns empty
         if (widgetMembers.length === 0) {
             return res.json({ active_members: [] });
         }
 
-        // Map active IDs and game statuses from Widget
-        const activeMap = new Map(widgetMembers.map(m => [
-            m.id, 
-            { status: m.status, game: m.game ? m.game.name : 'In Sector' }
-        ]));
+        // Map active IDs and game statuses using String keys
+        const activeMap = new Map();
+        widgetMembers.forEach(m => {
+            const memberId = String(m.id || m.username); // Fallback handling for widget structures
+            activeMap.set(memberId, {
+                status: m.status || 'online',
+                game: m.game ? m.game.name : 'In Sector'
+            });
+        });
 
-        // 2. Fetch full member data with Bot Token to get complete metadata
+        // 2. Fetch full member data with Bot Token to get avatars and usernames
         const membersResponse = await axios.get(
             `${DISCORD_API_BASE}/guilds/${process.env.DISCORD_GUILD_ID}/members?limit=1000`,
             {
@@ -133,11 +136,17 @@ app.get('/api/presence', async (req, res) => {
             }
         );
 
-        // Filter and construct final Unity payload
+        // Filter and construct final Unity payload matching string IDs
         const activeMembers = membersResponse.data
-            .filter(member => !member.user.bot && activeMap.has(member.user.id))
+            .filter(member => {
+                const isBot = member.user.bot;
+                const memId = String(member.user.id);
+                // Also check if username matches if widget strips user IDs
+                return !isBot && (activeMap.has(memId) || activeMap.has(member.user.username));
+            })
             .map(member => {
-                const presenceData = activeMap.get(member.user.id);
+                const memId = String(member.user.id);
+                const presenceData = activeMap.get(memId) || activeMap.get(member.user.username) || { status: 'online', game: 'In Sector' };
 
                 return {
                     id: member.user.id,
