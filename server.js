@@ -100,23 +100,29 @@ app.post('/api/auth', async (req, res) => {
 });
 
 // ==========================================
-// 2. Active Fleet Presence Route (Guild Preview)
+// 2. Active Fleet Presence Route (Widget + Bot Hybrid)
 // ==========================================
 app.get('/api/presence', async (req, res) => {
     try {
-        // 1. Fetch public preview (NO Authorization header needed for /preview)
-        const previewResponse = await axios.get(
-            `https://discord.com/api/v10/guilds/${process.env.DISCORD_GUILD_ID}/preview`
+        // 1. Fetch live active presences from Discord Widget
+        const widgetResponse = await axios.get(
+            `https://discord.com/api/v10/guilds/${process.env.DISCORD_GUILD_ID}/widget.json`
         );
 
-        const presences = previewResponse.data.presences || [];
+        const widgetMembers = widgetResponse.data.members || [];
 
-        // If no active presences are returned by Discord
-        if (presences.length === 0) {
+        // If no one is online or widget returns empty
+        if (widgetMembers.length === 0) {
             return res.json({ active_members: [] });
         }
 
-        // 2. Fetch member profiles using Bot Token to map names & avatars
+        // Map active IDs and game statuses from Widget
+        const activeMap = new Map(widgetMembers.map(m => [
+            m.id, 
+            { status: m.status, game: m.game ? m.game.name : 'In Sector' }
+        ]));
+
+        // 2. Fetch full member data with Bot Token to get complete metadata
         const membersResponse = await axios.get(
             `${DISCORD_API_BASE}/guilds/${process.env.DISCORD_GUILD_ID}/members?limit=1000`,
             {
@@ -127,13 +133,11 @@ app.get('/api/presence', async (req, res) => {
             }
         );
 
-        const presenceMap = new Map(presences.map(p => [p.user.id, p]));
-
+        // Filter and construct final Unity payload
         const activeMembers = membersResponse.data
-            .filter(member => !member.user.bot && presenceMap.has(member.user.id))
+            .filter(member => !member.user.bot && activeMap.has(member.user.id))
             .map(member => {
-                const presence = presenceMap.get(member.user.id);
-                const gameActivity = presence.activities?.find(a => a.type === 0);
+                const presenceData = activeMap.get(member.user.id);
 
                 return {
                     id: member.user.id,
@@ -142,8 +146,8 @@ app.get('/api/presence', async (req, res) => {
                     avatar_url: member.user.avatar 
                         ? `https://cdn.discordapp.com/avatars/${member.user.id}/${member.user.avatar}.png` 
                         : `https://cdn.discordapp.com/embed/avatars/0.png`,
-                    status: presence.status,
-                    current_game: gameActivity ? gameActivity.name : 'In Sector'
+                    status: presenceData.status,
+                    current_game: presenceData.game
                 };
             });
 
