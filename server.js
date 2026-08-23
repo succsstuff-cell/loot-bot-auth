@@ -100,12 +100,12 @@ app.post('/api/auth', async (req, res) => {
 });
 
 // ==========================================
-// 2. Active Fleet Presence Route (View_Discord)
+// 2. Active Fleet Presence Route (Direct Bot Roster)
 // ==========================================
 app.get('/api/presence', async (req, res) => {
     try {
         const response = await axios.get(
-            `${DISCORD_API_BASE}/guilds/${process.env.DISCORD_GUILD_ID}/members?limit=100`,
+            `${DISCORD_API_BASE}/guilds/${process.env.DISCORD_GUILD_ID}/members?limit=1000`,
             {
                 headers: { 
                     ...DISCORD_HEADERS,
@@ -114,8 +114,9 @@ app.get('/api/presence', async (req, res) => {
             }
         );
 
+        // Filter human members and format for Unity
         const activeMembers = response.data
-            .filter(member => member.presence && member.presence.status !== 'offline')
+            .filter(member => !member.user.bot)
             .map(member => ({
                 id: member.user.id,
                 username: member.user.username,
@@ -123,14 +124,14 @@ app.get('/api/presence', async (req, res) => {
                 avatar_url: member.user.avatar 
                     ? `https://cdn.discordapp.com/avatars/${member.user.id}/${member.user.avatar}.png` 
                     : `https://cdn.discordapp.com/embed/avatars/0.png`,
-                status: member.presence.status,
-                current_game: member.presence.activities.find(a => a.type === 0)?.name || 'Online'
+                status: 'online', 
+                current_game: 'In Sector'
             }));
 
         res.json({ active_members: activeMembers });
     } catch (error) {
-        console.error('Presence Fetch Error:', error.message);
-        res.status(500).json({ active_members: [] });
+        console.error('Presence Fetch Error:', error.response?.data || error.message);
+        res.status(500).json({ active_members: [], error: error.message });
     }
 });
 
