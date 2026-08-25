@@ -7,6 +7,7 @@ const app = express();
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 app.use(cors());
+
 app.use((req, res, next) => {
     console.log(`[INCOMING REQUEST] ${req.method} ${req.url}`);
     next();
@@ -100,7 +101,7 @@ app.post('/api/auth', async (req, res) => {
 });
 
 // ==========================================
-// 2. Active Fleet Presence Route (Direct Roster)
+// 2. Active Fleet Presence Route
 // ==========================================
 app.get('/api/presence', async (req, res) => {
     try {
@@ -114,7 +115,6 @@ app.get('/api/presence', async (req, res) => {
             }
         );
 
-        // Map members into active array format
         const activeMembers = response.data
             .filter(member => !member.user.bot)
             .map(member => ({
@@ -136,7 +136,7 @@ app.get('/api/presence', async (req, res) => {
 });
 
 // ==========================================
-// NEW: Assistance / Distress Request Route
+// 3. Dynamic Assistance / Distress Route
 // ==========================================
 const ROLE_MAP = {
     medic: '1539428421224894504',
@@ -148,15 +148,29 @@ app.post('/api/request-assistance', async (req, res) => {
     try {
         const { roleType, region, server, system, description, requester } = req.body;
 
-        const roleId = ROLE_MAP[roleType.toLowerCase()];
+        if (!roleType) {
+            return res.status(400).json({ success: false, error: "Missing 'roleType' parameter." });
+        }
+
+        const normalizedType = roleType.toLowerCase();
+        const roleId = ROLE_MAP[normalizedType];
         const rolePing = roleId ? `<@&${roleId}>` : '@here';
 
-        // Embed payload formatted for Discord
+        // 1. Determine Target Channel ID from Environment
+        const channelMap = {
+            medic: process.env.DISCORD_CHANNEL_MEDIC,
+            force: process.env.DISCORD_CHANNEL_FORCE,
+            support: process.env.DISCORD_CHANNEL_SUPPORT
+        };
+
+        const targetChannelId = channelMap[normalizedType] || process.env.DISCORD_CHANNEL_ID;
+
+        // 2. Build the Embed Object
         const embedPayload = {
             content: `🚨 **DISTRESS CALL RECEIVED** ${rolePing}`,
             embeds: [{
-                title: `OPERATIONAL ASSISTANCE REQUESTED [${roleType.toUpperCase()}]`,
-                color: roleType === 'medic' ? 0xFF0000 : roleType === 'force' ? 0xFF5500 : 0x00FFFF,
+                title: `OPERATIONAL ASSISTANCE REQUESTED [${normalizedType.toUpperCase()}]`,
+                color: normalizedType === 'medic' ? 0xFF0000 : normalizedType === 'force' ? 0xFF5500 : 0x00FFFF,
                 fields: [
                     { name: "Requester", value: requester || "Unknown Operative", inline: true },
                     { name: "Region", value: region || "N/A", inline: true },
@@ -166,16 +180,40 @@ app.post('/api/request-assistance', async (req, res) => {
                 ],
                 footer: { text: "L.O.O.T. Dispatch Overlay System" },
                 timestamp: new Date().toISOString()
-            }]
+            }],
+            allowed_mentions: {
+                roles: roleId ? [roleId] : []
+            }
         };
 
-        // Post using your Discord Webhook URL (stored in .env on Render)
-        await axios.post(process.env.DISCORD_DISPATCH_WEBHOOK_URL, embedPayload);
+        // 3. Dispatch Strategy: REST API via Bot Token OR Fallback to Webhook
+        if (targetChannelId && process.env.DISCORD_BOT_TOKEN) {
+            await axios.post(
+                `${DISCORD_API_BASE}/channels/${targetChannelId}/messages`,
+                embedPayload,
+                {
+                    headers: {
+                        ...DISCORD_HEADERS,
+                        Authorization: `Bot ${process.env.DISCORD_BOT_TOKEN}`
+                    }
+                }
+            );
+        } else if (process.env.DISCORD_DISPATCH_WEBHOOK_URL) {
+            // Fallback to Webhook if dedicated channel IDs aren't set
+            await axios.post(process.env.DISCORD_DISPATCH_WEBHOOK_URL, embedPayload);
+        } else {
+            return res.status(500).json({ 
+                success: false, 
+                error: "Server configuration missing: Provide DISCORD_CHANNEL_* variables or DISCORD_DISPATCH_WEBHOOK_URL." 
+            });
+        }
 
-        res.json({ success: true, message: "Assistance request dispatched." });
+        res.json({ success: true, message: `Assistance request dispatched to [${normalizedType.toUpperCase()}] channel.` });
+
     } catch (error) {
-        console.error("Dispatch Error:", error.message);
-        res.status(500).json({ success: false, error: error.message });
+        const errorDetails = error.response ? error.response.data : error.message;
+        console.error("Dispatch Error:", errorDetails);
+        res.status(500).json({ success: false, error: errorDetails });
     }
 });
 
