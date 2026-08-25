@@ -156,7 +156,7 @@ app.post('/api/request-assistance', async (req, res) => {
         const roleId = ROLE_MAP[normalizedType];
         const rolePing = roleId ? `<@&${roleId}>` : '@here';
 
-        // 1. Determine Target Channel ID from Environment
+        // 1. Resolve Target Channel ID
         const channelMap = {
             medic: process.env.DISCORD_CHANNEL_MEDIC,
             force: process.env.DISCORD_CHANNEL_FORCE,
@@ -165,7 +165,7 @@ app.post('/api/request-assistance', async (req, res) => {
 
         const targetChannelId = channelMap[normalizedType] || process.env.DISCORD_CHANNEL_ID;
 
-        // 2. Build the Embed Object
+        // 2. Build Discord Embed
         const embedPayload = {
             content: `🚨 **DISTRESS CALL RECEIVED** ${rolePing}`,
             embeds: [{
@@ -186,34 +186,35 @@ app.post('/api/request-assistance', async (req, res) => {
             }
         };
 
-        // 3. Dispatch Strategy: REST API via Bot Token OR Fallback to Webhook
-        if (targetChannelId && process.env.DISCORD_BOT_TOKEN) {
+        // 3. Post Directly to Official Discord API (bypassing worker proxy for channel messages)
+        if (targetChannelId && targetChannelId !== 'undefined' && process.env.DISCORD_BOT_TOKEN) {
             await axios.post(
-                `${DISCORD_API_BASE}/channels/${targetChannelId}/messages`,
+                `https://discord.com/api/v10/channels/${targetChannelId}/messages`,
                 embedPayload,
                 {
                     headers: {
-                        ...DISCORD_HEADERS,
-                        Authorization: `Bot ${process.env.DISCORD_BOT_TOKEN}`
+                        'User-Agent': 'LOOT-FleetHub-AuthBot (https://your-site.netlify.app, 1.0.0)',
+                        'Authorization': `Bot ${process.env.DISCORD_BOT_TOKEN}`,
+                        'Content-Type': 'application/json'
                     }
                 }
             );
         } else if (process.env.DISCORD_DISPATCH_WEBHOOK_URL) {
-            // Fallback to Webhook if dedicated channel IDs aren't set
+            // Fallback to Webhook URL if Channel IDs are missing
             await axios.post(process.env.DISCORD_DISPATCH_WEBHOOK_URL, embedPayload);
         } else {
-            return res.status(500).json({ 
+            return res.status(400).json({ 
                 success: false, 
-                error: "Server configuration missing: Provide DISCORD_CHANNEL_* variables or DISCORD_DISPATCH_WEBHOOK_URL." 
+                error: `No valid Channel ID configured for role '${normalizedType}' and no Webhook URL available.` 
             });
         }
 
-        res.json({ success: true, message: `Assistance request dispatched to [${normalizedType.toUpperCase()}] channel.` });
+        return res.json({ success: true, message: `Assistance request dispatched for [${normalizedType.toUpperCase()}].` });
 
     } catch (error) {
         const errorDetails = error.response ? error.response.data : error.message;
         console.error("Dispatch Error:", errorDetails);
-        res.status(500).json({ success: false, error: errorDetails });
+        return res.status(500).json({ success: false, error: errorDetails });
     }
 });
 
