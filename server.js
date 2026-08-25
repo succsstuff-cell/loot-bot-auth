@@ -148,24 +148,28 @@ app.post('/api/request-assistance', async (req, res) => {
     try {
         const { roleType, region, server, system, description, requester } = req.body;
 
+        console.log(`[DISPATCH DEBUG] Incoming payload:`, { roleType, requester, region });
+
         if (!roleType) {
             return res.status(400).json({ success: false, error: "Missing 'roleType' parameter." });
         }
 
-        const normalizedType = roleType.toLowerCase();
+        const normalizedType = roleType.toLowerCase().trim();
         const roleId = ROLE_MAP[normalizedType];
         const rolePing = roleId ? `<@&${roleId}>` : '@here';
 
         // 1. Resolve Target Channel ID
         const channelMap = {
-            medic: process.env.DISCORD_CHANNEL_MEDIC,
-            force: process.env.DISCORD_CHANNEL_FORCE,
-            support: process.env.DISCORD_CHANNEL_SUPPORT
+            medic: process.env.DISCORD_CHANNEL_MEDIC?.trim(),
+            force: process.env.DISCORD_CHANNEL_FORCE?.trim(),
+            support: process.env.DISCORD_CHANNEL_SUPPORT?.trim()
         };
 
-        const targetChannelId = channelMap[normalizedType] || process.env.DISCORD_CHANNEL_ID;
+        const targetChannelId = channelMap[normalizedType] || process.env.DISCORD_CHANNEL_ID?.trim();
 
-        // 2. Build Discord Embed
+        console.log(`[DISPATCH DEBUG] Normalized Type: '${normalizedType}' | Target Channel ID: '${targetChannelId}'`);
+
+        // 2. Build Discord Embed Payload
         const embedPayload = {
             content: `🚨 **DISTRESS CALL RECEIVED** ${rolePing}`,
             embeds: [{
@@ -186,26 +190,25 @@ app.post('/api/request-assistance', async (req, res) => {
             }
         };
 
-        // 3. Post Directly to Official Discord API (bypassing worker proxy for channel messages)
-        if (targetChannelId && targetChannelId !== 'undefined' && process.env.DISCORD_BOT_TOKEN) {
-            await axios.post(
-                `https://discord.com/api/v10/channels/${targetChannelId}/messages`,
-                embedPayload,
-                {
-                    headers: {
-                        'User-Agent': 'LOOT-FleetHub-AuthBot (https://your-site.netlify.app, 1.0.0)',
-                        'Authorization': `Bot ${process.env.DISCORD_BOT_TOKEN}`,
-                        'Content-Type': 'application/json'
-                    }
+        // 3. Dispatch Attempt
+        if (targetChannelId && targetChannelId !== 'undefined' && targetChannelId.length > 5) {
+            const discordUrl = `https://discord.com/api/v10/channels/${targetChannelId}/messages`;
+            console.log(`[DISPATCH DEBUG] Requesting Direct Discord API: ${discordUrl}`);
+
+            await axios.post(discordUrl, embedPayload, {
+                headers: {
+                    'User-Agent': 'LOOT-FleetHub-AuthBot (https://your-site.netlify.app, 1.0.0)',
+                    'Authorization': `Bot ${process.env.DISCORD_BOT_TOKEN?.trim()}`,
+                    'Content-Type': 'application/json'
                 }
-            );
+            });
         } else if (process.env.DISCORD_DISPATCH_WEBHOOK_URL) {
-            // Fallback to Webhook URL if Channel IDs are missing
-            await axios.post(process.env.DISCORD_DISPATCH_WEBHOOK_URL, embedPayload);
+            console.log(`[DISPATCH DEBUG] Channel ID missing. Routing to Webhook Fallback.`);
+            await axios.post(process.env.DISCORD_DISPATCH_WEBHOOK_URL.trim(), embedPayload);
         } else {
             return res.status(400).json({ 
                 success: false, 
-                error: `No valid Channel ID configured for role '${normalizedType}' and no Webhook URL available.` 
+                error: `No valid Channel ID configured for role '${normalizedType}' and no Webhook URL set.` 
             });
         }
 
@@ -213,7 +216,7 @@ app.post('/api/request-assistance', async (req, res) => {
 
     } catch (error) {
         const errorDetails = error.response ? error.response.data : error.message;
-        console.error("Dispatch Error:", errorDetails);
+        console.error("[DISPATCH DEBUG] Full Error Details:", JSON.stringify(errorDetails));
         return res.status(500).json({ success: false, error: errorDetails });
     }
 });
